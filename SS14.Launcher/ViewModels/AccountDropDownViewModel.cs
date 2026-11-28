@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Net.Http;
 using JetBrains.Annotations;
 using Microsoft.Toolkit.Mvvm.ComponentModel;
 using Serilog;
@@ -64,12 +65,12 @@ public partial class AccountDropDownViewModel : ViewModelBase
             .Select(a => new AvailableAccountViewModel(a));
     }
 
-    public string LoginText => _loginMgr.ActiveAccount?.Username ??
+    public string LoginText => _loginMgr.ActiveAccount?.DisplayName ??
                                (EnableMultiAccounts ? _loc.GetString("account-drop-down-none-selected") : _loc.GetString("account-drop-down-not-logged-in"));
 
     public string LogoutText => _cfg.Logins.Count == 1
         ? _loc.GetString("account-drop-down-log-out")
-        : _loc.GetString("account-drop-down-log-out-of", ("name", _loginMgr.ActiveAccount?.Username));
+        : _loc.GetString("account-drop-down-log-out-of", ("name", _loginMgr.ActiveAccount?.DisplayName));
 
     public bool AccountSwitchVisible => _cfg.Logins.Count > 1 || _loginMgr.ActiveAccount == null;
     public string AccountSwitchText => _loginMgr.ActiveAccount != null
@@ -86,8 +87,22 @@ public partial class AccountDropDownViewModel : ViewModelBase
 
         if (_loginMgr.ActiveAccount != null)
         {
-            await _authApi.LogoutTokenAsync(_loginMgr.ActiveAccount.LoginInfo.Token.Token);
-            _cfg.RemoveLogin(_loginMgr.ActiveAccount.LoginInfo);
+            var loginInfo = _loginMgr.ActiveAccount.LoginInfo;
+            if (loginInfo.IsExternal)
+            {
+                // End the sessions we kept, so the tokens are worthless to anyone who gets hold of them later.
+                var altAuthApi = new AltAuthApi(Locator.Current.GetRequiredService<HttpClient>());
+                foreach (var (server, session) in _cfg.GetAltSessions(loginInfo))
+                {
+                    await altAuthApi.LogoutAsync(server, session.Token);
+                }
+            }
+            else
+            {
+                await _authApi.LogoutTokenAsync(loginInfo.Token.Token, loginInfo.AuthServer);
+            }
+
+            _cfg.RemoveLogin(loginInfo);
         }
     }
 
@@ -117,7 +132,7 @@ public sealed partial class AvailableAccountViewModel : ViewModelBase
     [ObservableProperty] private LoggedInAccount _account;
 
     public string StatusText
-        => Account.Username + Account.Status switch
+        => Account.DisplayName + Account.Status switch
         {
             AccountLoginStatus.Available => "",
             AccountLoginStatus.Expired => " (!)",

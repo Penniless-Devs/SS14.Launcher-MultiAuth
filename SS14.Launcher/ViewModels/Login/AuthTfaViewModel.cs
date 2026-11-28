@@ -9,6 +9,7 @@ namespace SS14.Launcher.ViewModels.Login;
 public sealed partial class AuthTfaViewModel : BaseLoginViewModel
 {
     private readonly AuthApi.AuthenticateRequest _request;
+    private readonly Uri? _server;
     private readonly LoginManager _loginMgr;
     private readonly AuthApi _authApi;
     private readonly DataManager _cfg;
@@ -19,11 +20,13 @@ public sealed partial class AuthTfaViewModel : BaseLoginViewModel
     public AuthTfaViewModel(
         MainWindowLoginViewModel parentVm,
         AuthApi.AuthenticateRequest request,
+        Uri? server,
         LoginManager loginMgr,
         AuthApi authApi,
         DataManager cfg) : base(parentVm)
     {
         _request = request;
+        _server = server;
         _loginMgr = loginMgr;
         _authApi = authApi;
         _cfg = cfg;
@@ -60,9 +63,9 @@ public sealed partial class AuthTfaViewModel : BaseLoginViewModel
         Busy = true;
         try
         {
-            var resp = await _authApi.AuthenticateAsync(tfaLogin);
+            var resp = await _authApi.AuthenticateAsync(tfaLogin, _server);
 
-            await LoginViewModel.DoLogin(this, tfaLogin, resp, _loginMgr, _authApi);
+            await LoginViewModel.DoLogin(this, tfaLogin, _server, resp, _loginMgr, _authApi);
 
             _cfg.CommitConfig();
         }

@@ -23,6 +23,7 @@ public class ConnectingViewModel : ViewModelBase
 
     public bool IsErrored
         => _connector.Status == ConnectionFailed ||
+           _connector.Status == AltAuthFailed ||
            _connector.Status == UpdateError ||
            _connector.Status == NotAContentBundle ||
            _connector is { Status: ClientExited, ClientExitedBadly: true };
@@ -138,6 +139,7 @@ public class ConnectingViewModel : ViewModelBase
         => _connector.Status != ClientExited &&
            _connector.Status != ClientRunning &&
            _connector.Status != ConnectionFailed &&
+           _connector.Status != AltAuthFailed &&
            _connector.Status != UpdateError &&
            _connector.Status != NotAContentBundle;
 
@@ -178,6 +180,9 @@ public class ConnectingViewModel : ViewModelBase
             }))) + _reasonSuffix,
             Connecting => _loc.GetString("connecting-status-connecting") + _reasonSuffix,
             ConnectionFailed => _loc.GetString("connecting-status-connection-failed"),
+            AwaitingBrowserLogin => _loc.GetString("connecting-status-awaiting-browser-login"),
+            AltAuthFailed => _loc.GetString("connecting-status-alt-auth-failed",
+                ("reason", _connector.AltAuthFailReason ?? "")),
             StartingClient => _loc.GetString("connecting-status-starting-client") + _reasonSuffix,
             NotAContentBundle => _loc.GetString("connecting-status-not-a-content-bundle"),
             ClientExited => _connector.ClientExitedBadly

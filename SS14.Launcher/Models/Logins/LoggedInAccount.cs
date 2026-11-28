@@ -7,6 +7,7 @@ namespace SS14.Launcher.Models.Logins;
 public abstract class LoggedInAccount : ObservableObject
 {
     public string Username => LoginInfo.Username!;
+    public string DisplayName => LoginInfo.DisplayName;
     public Guid UserId => LoginInfo.UserId;
 
     protected LoggedInAccount(LoginInfo loginInfo)

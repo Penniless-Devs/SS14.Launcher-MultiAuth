@@ -169,12 +169,19 @@ public sealed class LoginManager : ObservableObject
 
     private async Task UpdateSingleAccountStatus(ActiveLoginData data)
     {
+        if (data.LoginInfo.IsExternal)
+        {
+            // No token of ours to check, these log in again on every connect.
+            data.SetStatus(AccountLoginStatus.Available);
+            return;
+        }
+
         if (data.LoginInfo.Token.ShouldRefresh())
         {
             Log.Debug("Refreshing token for {login}", data.LoginInfo);
             // If we need to refresh the token anyways we'll just
             // implicitly do the "is it still valid" with the refresh request.
-            var newTokenHopefully = await _authApi.RefreshTokenAsync(data.LoginInfo.Token.Token);
+            var newTokenHopefully = await _authApi.RefreshTokenAsync(data.LoginInfo.Token.Token, data.LoginInfo.AuthServer);
             if (newTokenHopefully == null)
             {
                 // Token expired or whatever?
@@ -190,7 +197,7 @@ public sealed class LoginManager : ObservableObject
         }
         else if (data.Status == AccountLoginStatus.Unsure)
         {
-            var valid = await _authApi.CheckTokenAsync(data.LoginInfo.Token.Token);
+            var valid = await _authApi.CheckTokenAsync(data.LoginInfo.Token.Token, data.LoginInfo.AuthServer);
             Log.Debug("Token for {login} still valid? {valid}", data.LoginInfo, valid);
             data.SetStatus(valid ? AccountLoginStatus.Available : AccountLoginStatus.Expired);
         }

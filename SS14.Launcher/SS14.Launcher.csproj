@@ -82,6 +82,10 @@
     <RobustLinkRoots Include="SS14.Launcher" />
     <RobustLinkAssemblies Include="TerraFX.Interop.Windows" />
   </ItemGroup>
+  <ItemGroup Condition="'$(AltAuthUrl)' != ''">
+    <!-- Read back by ConfigConstants. -->
+    <AssemblyMetadata Include="AltAuthUrl" Value="$(AltAuthUrl)" />
+  </ItemGroup>
   <ItemGroup>
     <None Remove="signing_key" />
     <Content Include="signing_key">

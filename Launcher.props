@@ -17,5 +17,12 @@
         https://github.com/space-wizards/SS14.Launcher/issues/198
         -->
         <CETCompat>false</CETCompat>
+
+        <!--
+        Address of the alt auth server used for Steam and Discord logins, e.g. https://auth.example.com/
+        Leave empty to build a launcher without those. Can also be passed when building: /p:AltAuthUrl=...
+        Users can override it with the SS14_LAUNCHER_OVERRIDE_ALT_AUTH_URL environment variable.
+        -->
+        <AltAuthUrl Condition="'$(AltAuthUrl)' == ''"></AltAuthUrl>
     </PropertyGroup>
 </Project>

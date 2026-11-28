@@ -41,6 +41,10 @@ connecting-status-update-error-unknown = Unknown
 connecting-status-updating = Updating: { $status }
 connecting-status-connecting = Fetching connection info from server…
 connecting-status-connection-failed = Failed to connect to server!
+connecting-status-alt-auth-failed = Unable to log in to this server: { $reason }
+connecting-status-awaiting-browser-login = Waiting for you to log in using your browser…
+connecting-alt-auth-unsupported = this server does not accept { $provider } logins. It accepts: { $accepted }.
+connecting-alt-auth-not-configured = this launcher is not set up for this kind of login.
 connecting-status-starting-client = Starting client…
 connecting-status-not-a-content-bundle = File is not a valid content bundle!
 connecting-status-client-crashed = Client seems to have crashed while starting. If this persists, please ask on Discord or GitHub for support.
@@ -137,8 +141,13 @@ login-forgot-error = Error
 
 ## Strings for the "login" view on login
 
-login-login-title = Log in
+login-login-title = Sign in
+login-login-method-note = Most servers will only accept an SS14 login.
+login-login-auth-server-label = Auth server
+login-login-auth-server-none = None set
+login-login-auth-server-change = Change
 login-login-auth-server-changed = Auth server has changed
+login-login-alt-auth-server-changed = Steam/Discord login server has changed
 login-login-username-watermark = Username or email
 login-login-password-watermark = Password
 login-login-show-password = Show Password
@@ -146,8 +155,37 @@ login-login-button-log-in = Log in
 login-login-button-forgot = Forgot your password?
 login-login-button-resend = Resend email confirmation
 login-login-button-register = Don't have an account? Register!
+login-provider-ss14 = Space Station 14 account
+login-provider-steam = Steam
+login-provider-discord = Discord
+login-login-button-ss14 = Sign in with SS14
+login-login-button-steam = Sign in with Steam
+login-login-button-discord = Sign in with Discord
+login-browser-done = Login complete. You can close this page and return to the launcher.
 login-login-busy-logging-in = Logging in…
+login-login-busy-browser = Waiting for you to log in using your browser…
+login-login-error-provider-unavailable = { $server } does not offer { $provider } login.
+login-login-button-back = Back
+login-login-steam-message = You will be signed in with the Steam account that is running the launcher.
+login-login-discord-message = Your browser will open so you can sign in with Discord.
+login-login-custom-account-note = To register or reset your password, use the website that belongs to this auth server.
 login-login-error-title = Unable to log in
+
+## Strings for the dialog to change the auth server of a login
+
+auth-server-dialog-title = Change auth server
+auth-server-dialog-warning-ss14 =
+    Only change this if you know what you are doing.
+
+    The auth server receives the username and password you enter, and whoever runs it can play as you on any game server that uses it. Game servers only accept logins from the auth server they are set up for, so most will not accept this login.
+auth-server-dialog-warning-external =
+    Only change this if you know what you are doing.
+
+    The auth server is told who you are on Steam or Discord, and whoever runs it can play as you on any game server that uses it. Game servers only accept logins from the auth servers they are set up for, so most will not accept this login.
+auth-server-dialog-address-invalid = Enter an https:// address
+auth-server-dialog-button-confirm = I'm Sure
+auth-server-dialog-button-default = Use default
+auth-server-dialog-button-cancel = Cancel
 
 ## Strings for the "register confirmation" view on login
 

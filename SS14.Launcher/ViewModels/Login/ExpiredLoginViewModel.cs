@@ -16,6 +16,9 @@ public partial class ExpiredLoginViewModel (
     [ObservableProperty] private string _password = "";
     public LoggedInAccount Account { get; } = account;
 
+    // The password goes to the auth server the login was made on, show which if it is not the launcher's own.
+    public string? AuthServerText => Account.LoginInfo.AuthServer?.ToString();
+
     public async void OnLogInButtonPressed()
     {
         if (Busy)
@@ -25,9 +28,10 @@ public partial class ExpiredLoginViewModel (
         try
         {
             var request = new AuthApi.AuthenticateRequest(Account.UserId, Password);
-            var resp = await authApi.AuthenticateAsync(request);
+            var server = Account.LoginInfo.AuthServer;
+            var resp = await authApi.AuthenticateAsync(request, server);
 
-            await LoginViewModel.DoLogin(this, request, resp, loginMgr, authApi);
+            await LoginViewModel.DoLogin(this, request, server, resp, loginMgr, authApi);
 
             cfg.CommitConfig();
         }

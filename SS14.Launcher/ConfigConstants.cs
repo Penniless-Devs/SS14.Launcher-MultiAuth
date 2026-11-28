@@ -1,5 +1,8 @@
 using Serilog;
 using System;
+using System.Linq;
+using System.Reflection;
+using SS14.Launcher.Api;
 using SS14.Launcher.Utility;
 
 namespace SS14.Launcher;
@@ -68,6 +71,17 @@ public static class ConfigConstants
 
     public const string FallbackUsername = "JoeGenero";
 
+    /// <summary>
+    /// The auth server used by default for logins that are not regular Space Station 14 accounts (Steam, Discord).
+    /// Null if this launcher has none, in which case the user has to pick one to use those logins.
+    /// </summary>
+    /// <remarks>
+    /// This is decided by the launcher or the user and never taken from a game server, so that players only ever
+    /// log in through a service they or whoever built their launcher picked. Game servers have to accept the same one.
+    /// </remarks>
+    public static readonly Uri? AltAuthUrl;
+    public static bool IsAltAuthOverride;
+
     static ConfigConstants()
     {
         var envVarAuthUrl = Environment.GetEnvironmentVariable("SS14_LAUNCHER_OVERRIDE_AUTH_URL");
@@ -78,6 +92,30 @@ public static class ConfigConstants
 #if !DEBUG
             IsAuthOverride = true;
 #endif
+        }
+
+        // Set at build time through the AltAuthUrl MSBuild property.
+        var altAuthUrl = typeof(ConfigConstants).Assembly
+            .GetCustomAttributes<AssemblyMetadataAttribute>()
+            .FirstOrDefault(a => a.Key == "AltAuthUrl")?.Value;
+
+        var envVarAltAuthUrl = Environment.GetEnvironmentVariable("SS14_LAUNCHER_OVERRIDE_ALT_AUTH_URL");
+        if (!string.IsNullOrEmpty(envVarAltAuthUrl))
+        {
+            Log.Information("Alt auth override envar detected. Switching to: {AltAuthUrl}", envVarAltAuthUrl);
+            altAuthUrl = envVarAltAuthUrl;
+#if !DEBUG
+            // Shown on the login screen, in case somebody talked the user into setting this.
+            IsAltAuthOverride = true;
+#endif
+        }
+
+        if (!string.IsNullOrEmpty(altAuthUrl))
+        {
+            if (AltAuthApi.TryParseServer(altAuthUrl, out var parsed))
+                AltAuthUrl = parsed;
+            else
+                Log.Error("Ignoring alt auth server {AltAuthUrl}: it has to be an https:// address", altAuthUrl);
         }
     }
 }

@@ -1,0 +1,46 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        xmlns:loc="clr-namespace:SS14.Launcher.Localization"
+        mc:Ignorable="d" d:DesignWidth="520" d:DesignHeight="260"
+        MinWidth="520" MinHeight="300"
+        Width="520" Height="300"
+        x:Class="SS14.Launcher.Views.Login.AuthServerDialog"
+        Icon="{DynamicResource WindowIcon}"
+        Title="{loc:Loc auth-server-dialog-title}"
+        Padding="4"
+        WindowStartupLocation="CenterOwner">
+
+  <Window.Styles>
+    <Style Selector="Button.Danger">
+      <Setter Property="Background" Value="#A32424" />
+    </Style>
+    <Style Selector="Button.Danger:pointerover">
+      <Setter Property="Background" Value="#C22F2F" />
+    </Style>
+    <Style Selector="Button.Danger:pressed">
+      <Setter Property="Background" Value="#7D1B1B" />
+    </Style>
+  </Window.Styles>
+
+  <DockPanel Margin="4">
+    <TextBlock Classes="NanoHeadingMedium" DockPanel.Dock="Top" Text="{loc:Loc auth-server-dialog-title}" />
+
+    <DockPanel DockPanel.Dock="Bottom" Margin="0 4 0 0" LastChildFill="False">
+      <Button DockPanel.Dock="Right" Name="SubmitButton" Classes="OpenLeft Danger"
+              Content="{loc:Loc auth-server-dialog-button-confirm}" Click="TrySubmit" />
+      <Button DockPanel.Dock="Right" Classes="OpenBoth" IsCancel="True"
+              Content="{loc:Loc auth-server-dialog-button-cancel}" Click="Cancel" />
+      <Button DockPanel.Dock="Right" Name="DefaultButton" Classes="OpenRight"
+              Content="{loc:Loc auth-server-dialog-button-default}" Click="UseDefault" />
+    </DockPanel>
+
+    <TextBlock DockPanel.Dock="Bottom" Name="InvalidLabel" Foreground="Red" Margin="0 4 0 0"
+               Text="{loc:Loc auth-server-dialog-address-invalid}" />
+
+    <TextBox DockPanel.Dock="Bottom" Name="AddressBox" PlaceholderText="https://auth.example.com/" />
+
+    <TextBlock Name="Warning" TextWrapping="Wrap" Margin="0 8" />
+  </DockPanel>
+</Window>

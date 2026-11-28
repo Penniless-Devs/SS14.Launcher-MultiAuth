@@ -17,9 +17,12 @@ using DynamicData;
 using Microsoft.Toolkit.Mvvm.ComponentModel;
 using Serilog;
 using Splat;
+using SS14.Launcher.Api;
+using SS14.Launcher.Localization;
 using SS14.Launcher.Models.Data;
 using SS14.Launcher.Models.EngineManager;
 using SS14.Launcher.Models.Logins;
+using SS14.Launcher.Models.Steam;
 using SS14.Launcher.Utility;
 
 namespace SS14.Launcher.Models;
@@ -43,6 +46,11 @@ public partial class Connector : ObservableObject
     [ObservableProperty] private bool _clientExitedBadly;
     [ObservableProperty] private bool _privacyPolicyDifferentVersion;
     public ServerPrivacyPolicyInfo? PrivacyPolicyInfo { get; private set; }
+
+    /// <summary>
+    /// Why logging in failed, when <see cref="Status"/> is <see cref="ConnectionStatus.AltAuthFailed"/>.
+    /// </summary>
+    public string? AltAuthFailReason { get; private set; }
 
     public async void Connect(string address, CancellationToken cancel = default)
     {
@@ -95,6 +103,10 @@ public partial class Connector : ObservableObject
         Status = ConnectionStatus.Connecting;
 
         var (info, parsedAddr, infoAddr) = await GetServerInfoAsync(address, cancel);
+
+        // Find out that the selected account cannot be used here before downloading anything.
+        if (NeedsAltAuth(info))
+            GetAltAuthServer(info);
 
         await HandlePrivacyPolicyAsync(info, cancel);
 
@@ -279,7 +291,7 @@ public partial class Connector : ObservableObject
     {
         Status = ConnectionStatus.StartingClient;
 
-        var clientProc = await ConnectLaunchClient(launchInfo, info, buildInfo, connectAddress, parsedAddr, contentBundle);
+        var clientProc = await ConnectLaunchClient(launchInfo, info, buildInfo, connectAddress, parsedAddr, contentBundle, cancel);
 
         if (clientProc != null)
         {
@@ -311,18 +323,33 @@ public partial class Connector : ObservableObject
         ServerBuildInformation? serverBuildInformation,
         Uri? connectAddress,
         Uri? parsedAddr,
-        bool contentBundle)
+        bool contentBundle,
+        CancellationToken cancel)
     {
         var cVars = new List<(string, string)>();
+        var username = _loginManager.ActiveAccount?.Username ?? ConfigConstants.FallbackUsername;
 
-        if (info != null && info.AuthInformation.Mode != AuthMode.Disabled && _loginManager.ActiveAccount != null)
+        if (info != null && NeedsAltAuth(info))
+        {
+            // The game client talks to the alt auth server exactly like it would to the main one,
+            // so all we have to do is get a session there and point the client at it.
+            var (server, session) = await AltAuthLoginAsync(info, cancel);
+            username = session.Username;
+
+            cVars.Add(("ROBUST_AUTH_TOKEN", session.Token));
+            cVars.Add(("ROBUST_AUTH_USERID", session.UserId.ToString()));
+            cVars.Add(("ROBUST_AUTH_PUBKEY", info.AuthInformation.PublicKey));
+            cVars.Add(("ROBUST_AUTH_SERVER", server.ToString()));
+        }
+        else if (info != null && info.AuthInformation.Mode != AuthMode.Disabled && _loginManager.ActiveAccount != null)
         {
             var account = _loginManager.ActiveAccount;
 
             cVars.Add(("ROBUST_AUTH_TOKEN", account.LoginInfo.Token.Token));
             cVars.Add(("ROBUST_AUTH_USERID", account.LoginInfo.UserId.ToString()));
             cVars.Add(("ROBUST_AUTH_PUBKEY", info.AuthInformation.PublicKey));
-            cVars.Add(("ROBUST_AUTH_SERVER", ConfigConstants.AuthUrl.GetMostSuccessfulUrl()));
+            cVars.Add(("ROBUST_AUTH_SERVER",
+                account.LoginInfo.AuthServer?.ToString() ?? ConfigConstants.AuthUrl.GetMostSuccessfulUrl()));
         }
 
         try
@@ -333,7 +360,7 @@ public partial class Connector : ObservableObject
             {
                 // Pass username to launched client.
                 // We don't load username from client_config.toml when launched via launcher.
-                "--username", _loginManager.ActiveAccount?.Username ?? ConfigConstants.FallbackUsername,
+                "--username", username,
 
                 // GLES2 forcing or using default fallback
                 "--cvar", $"display.compat={compatMode}",
@@ -419,6 +446,144 @@ public partial class Connector : ObservableObject
             Log.Error(e, "Failed to parse ConnectAddress");
             throw new ConnectException(ConnectionStatus.ConnectionFailed);
         }
+    }
+
+    private bool NeedsAltAuth(ServerInfo info)
+    {
+        return info.AuthInformation.Mode != AuthMode.Disabled
+               && _loginManager.ActiveAccount is { LoginInfo.IsExternal: true };
+    }
+
+    /// <summary>
+    /// Get the alt auth server of the selected login, provided the game server accepts logins from it.
+    /// </summary>
+    /// <remarks>
+    /// We never log in to an auth server just because a game server names it,
+    /// what the game server lists only tells us whether ours will work there.
+    /// </remarks>
+    private Uri GetAltAuthServer(ServerInfo info)
+    {
+        if ((_loginManager.ActiveAccount?.LoginInfo.AuthServer ?? ConfigConstants.AltAuthUrl) is not { } ours)
+            throw AltAuthFail(LocalizationManager.Instance.GetString("connecting-alt-auth-not-configured"));
+
+        foreach (var address in info.AuthInformation.AltServers ?? [])
+        {
+            if (AltAuthApi.TryParseServer(address, out var accepted) && accepted == ours)
+                return ours;
+        }
+
+        // The server takes nothing from our alt auth server, so all that is left is regular accounts.
+        throw AltAuthUnsupportedFail([]);
+    }
+
+    /// <summary>
+    /// Fail because the server does not take the kind of login that is selected, saying which kinds it does take.
+    /// </summary>
+    /// <param name="altProviders">Providers of our alt auth server that the game server accepts logins from.</param>
+    private ConnectException AltAuthUnsupportedFail(IEnumerable<string> altProviders)
+    {
+        var loc = LocalizationManager.Instance;
+        var current = _loginManager.ActiveAccount?.LoginInfo.Provider;
+
+        string ProviderName(string provider) => provider switch
+        {
+            LoginInfo.ProviderSteam => loc.GetString("login-provider-steam"),
+            LoginInfo.ProviderDiscord => loc.GetString("login-provider-discord"),
+            _ => provider
+        };
+
+        // Regular accounts always work: we only get here on servers that have authentication enabled.
+        var accepted = altProviders
+            .Where(p => p != current)
+            .Order()
+            .Select(ProviderName)
+            .Prepend(loc.GetString("login-provider-ss14"));
+
+        return AltAuthFail(loc.GetString(
+            "connecting-alt-auth-unsupported",
+            ("provider", ProviderName(current ?? "")),
+            ("accepted", string.Join(", ", accepted))));
+    }
+
+    private async Task<(Uri server, AltLoginSession session)> AltAuthLoginAsync(ServerInfo info, CancellationToken cancel)
+    {
+        var altAuthApi = new AltAuthApi(_http);
+        var login = _loginManager.ActiveAccount!.LoginInfo;
+
+        var server = GetAltAuthServer(info);
+
+        try
+        {
+            Log.Information("Logging in to alt auth server {Server} with {Provider}", server, login.Provider);
+
+            var session = login.Provider switch
+            {
+                LoginInfo.ProviderSteam => await SteamLoginAsync(altAuthApi, server, cancel),
+                LoginInfo.ProviderDiscord => await DiscordLoginAsync(altAuthApi, login, server, cancel),
+                _ => null
+            };
+
+            if (session != null)
+                return (server, session);
+        }
+        catch (Exception e) when (e is SteamException or AltAuthException)
+        {
+            throw AltAuthFail(e.Message, e);
+        }
+
+        // Our alt auth server is accepted here, it just does not do this kind of login. See what else it offers.
+        IReadOnlyCollection<string> providers = [];
+        try
+        {
+            providers = await altAuthApi.GetProvidersAsync(server, cancel);
+        }
+        catch (AltAuthException)
+        {
+            // Then we can only be sure about regular accounts.
+        }
+
+        throw AltAuthUnsupportedFail(providers);
+    }
+
+    private static async Task<AltLoginSession?> SteamLoginAsync(AltAuthApi altAuthApi, Uri server, CancellationToken cancel)
+    {
+        // Steam vouches for us without bothering the user, so we just log in again on every connect.
+        var steam = await Task.Run(SteamClient.Connect, cancel);
+        using var ticket = await steam.GetWebApiTicketAsync(AltAuthApi.SteamTicketIdentity(server), cancel);
+        return await altAuthApi.SteamLoginAsync(server, ticket.Hex, cancel);
+    }
+
+    private async Task<AltLoginSession?> DiscordLoginAsync(
+        AltAuthApi altAuthApi,
+        LoginInfo login,
+        Uri server,
+        CancellationToken cancel)
+    {
+        // Logging in means a trip through the browser, so re-use the session from signing in for as long as it works.
+        if (_cfg.GetAltSession(login, server) is { } kept && await altAuthApi.CheckSessionAsync(server, kept.Token, cancel))
+            return kept;
+
+        if (!await altAuthApi.SupportsProviderAsync(server, LoginInfo.ProviderDiscord, cancel))
+            return null;
+
+        var prevStatus = Status;
+        Status = ConnectionStatus.AwaitingBrowserLogin;
+        var session = await altAuthApi.DiscordLoginAsync(server, cancel);
+        Status = prevStatus;
+
+        _cfg.SetAltSession(login, server, session);
+        _cfg.SetLoginUsername(login, session.Username);
+        _cfg.CommitConfig();
+
+        return session;
+    }
+
+    private ConnectException AltAuthFail(string reason, Exception? inner = null)
+    {
+        AltAuthFailReason = reason;
+        return inner == null
+            ? new ConnectException(ConnectionStatus.AltAuthFailed)
+            : new ConnectException(ConnectionStatus.AltAuthFailed, inner);
     }
 
     private async Task<ContentLaunchInfo> RunUpdateAsync(ServerBuildInformation info, CancellationToken cancel)
@@ -812,6 +977,8 @@ public partial class Connector : ObservableObject
         Connecting,
         AwaitingPrivacyPolicyAcceptance,
         ConnectionFailed,
+        AltAuthFailed,
+        AwaitingBrowserLogin,
         StartingClient,
         ClientRunning,
         ClientExited,

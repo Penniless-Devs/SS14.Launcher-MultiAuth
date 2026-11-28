@@ -27,6 +27,12 @@ public class ServerAuthInformation
 
     [JsonPropertyName("public_key")]
     public string PublicKey { get; set; } = default!;
+
+    /// <summary>
+    /// Additional auth servers this game server accepts logins from, e.g. for logging in with Steam.
+    /// </summary>
+    [JsonPropertyName("alt_servers")]
+    public string[]? AltServers { get; set; }
 }
 
 public class ServerBuildInformation

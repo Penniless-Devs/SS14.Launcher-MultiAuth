@@ -23,11 +23,21 @@ public sealed class AuthApi
         _httpClient = http;
     }
 
-    public async Task<AuthenticateResult> AuthenticateAsync(AuthenticateRequest request)
+    /// <summary>
+    /// The addresses to reach the auth server of a login at.
+    /// </summary>
+    /// <param name="server">The auth server picked for the login, null for the launcher's own.</param>
+    private static UrlFallbackSet AuthUrl(Uri? server)
+    {
+        return server == null ? ConfigConstants.AuthUrl : UrlFallbackSet.FromSingle(server);
+    }
+
+    /// <param name="server">The auth server to log in to, null for the launcher's own.</param>
+    public async Task<AuthenticateResult> AuthenticateAsync(AuthenticateRequest request, Uri? server = null)
     {
         try
         {
-            var authUrl = ConfigConstants.AuthUrl + "api/auth/authenticate";
+            var authUrl = AuthUrl(server) + "api/auth/authenticate";
 
             using var resp = await _httpClient.PostAsJsonAsync(authUrl, request);
 
@@ -39,7 +49,8 @@ public sealed class AuthApi
                 {
                     UserId = respJson.UserId,
                     Token = token,
-                    Username = respJson.Username
+                    Username = respJson.Username,
+                    AuthServer = server
                 });
             }
 
@@ -175,13 +186,13 @@ public sealed class AuthApi
     /// <exception cref="AuthApiException">
     ///     Thrown if an unexpected error occured.
     /// </exception>
-    public async Task<LoginToken?> RefreshTokenAsync(string token)
+    public async Task<LoginToken?> RefreshTokenAsync(string token, Uri? server = null)
     {
         try
         {
             var request = new RefreshRequest(token);
 
-            var authUrl = ConfigConstants.AuthUrl + "api/auth/refresh";
+            var authUrl = AuthUrl(server) + "api/auth/refresh";
 
             using var resp = await _httpClient.PostAsJsonAsync(authUrl, request);
 
@@ -218,13 +229,13 @@ public sealed class AuthApi
         }
     }
 
-    public async Task LogoutTokenAsync(string token)
+    public async Task LogoutTokenAsync(string token, Uri? server = null)
     {
         try
         {
             var request = new LogoutRequest(token);
 
-            var authUrl = ConfigConstants.AuthUrl + "api/auth/logout";
+            var authUrl = AuthUrl(server) + "api/auth/logout";
 
             using var resp = await _httpClient.PostAsJsonAsync(authUrl, request);
 
@@ -252,11 +263,11 @@ public sealed class AuthApi
     /// <exception cref="AuthApiException">
     ///     Thrown if an unexpected error occured.
     /// </exception>
-    public async Task<bool> CheckTokenAsync(string token)
+    public async Task<bool> CheckTokenAsync(string token, Uri? server = null)
     {
         try
         {
-            var authUrl = ConfigConstants.AuthUrl + "api/auth/ping";
+            var authUrl = AuthUrl(server) + "api/auth/ping";
 
             using var resp = await authUrl.SendAsync(_httpClient, url =>
             {

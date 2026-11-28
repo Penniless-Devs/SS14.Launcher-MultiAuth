@@ -16,6 +16,7 @@ using Microsoft.Data.Sqlite;
 using Microsoft.Toolkit.Mvvm.ComponentModel;
 using Microsoft.Toolkit.Mvvm.Messaging;
 using Serilog;
+using SS14.Launcher.Api;
 using SS14.Launcher.Utility;
 
 namespace SS14.Launcher.Models.Data;
@@ -63,6 +64,9 @@ public sealed class DataManager : ObservableObject
 
     // Privacy policy IDs accepted along with the last accepted version.
     private readonly Dictionary<string, string> _acceptedPrivacyPolicies = new();
+
+    // Sessions on alt auth servers, by launcher login and auth server address.
+    private readonly Dictionary<(Guid login, string server), AltLoginSession> _altSessions = new();
 
     static DataManager()
     {
@@ -135,12 +139,8 @@ public sealed class DataManager : ObservableObject
 
     public bool HasCustomHubs => Hubs.Count > 0;
 
-    public bool ActuallyMultiAccounts =>
-#if DEBUG
-        true;
-#else
-            GetCVar(CVars.MultiAccounts);
-#endif
+    // Always on: players need to be able to keep e.g. a Steam login next to their regular account.
+    public bool ActuallyMultiAccounts => true;
 
     public void AddFavoriteServer(FavoriteServer server)
     {
@@ -227,6 +227,15 @@ public sealed class DataManager : ObservableObject
     {
         _logins.Remove(loginInfo);
 
+        foreach (var key in _altSessions.Keys.Where(k => k.login == loginInfo.UserId).ToArray())
+        {
+            _altSessions.Remove(key);
+        }
+
+        AddDbCommand(db => db.Execute(
+            "DELETE FROM AltSession WHERE LoginUserId = @LoginUserId",
+            new { LoginUserId = loginInfo.UserId }));
+
         if (loginInfo.UserId == SelectedLoginId)
         {
             SelectedLoginId = null;
@@ -244,6 +253,45 @@ public sealed class DataManager : ObservableObject
             Hubs.Add(hub);
         }
         CommitConfig();
+    }
+
+    /// <summary>
+    /// Change the name a login is shown as, for logins where we only find out who it is later.
+    /// </summary>
+    public void SetLoginUsername(LoginInfo login, string username)
+    {
+        if (login.Username == username)
+            return;
+
+        login.Username = username;
+        ChangeLogin(ChangeReason.Update, login);
+    }
+
+    /// <summary>
+    /// All alt auth server sessions kept for a login, with the address of the server each is for.
+    /// </summary>
+    public IReadOnlyList<(Uri server, AltLoginSession session)> GetAltSessions(LoginInfo login)
+    {
+        return _altSessions
+            .Where(kv => kv.Key.login == login.UserId)
+            .Select(kv => (new Uri(kv.Key.server), kv.Value))
+            .ToArray();
+    }
+
+    public AltLoginSession? GetAltSession(LoginInfo login, Uri server)
+    {
+        return _altSessions.GetValueOrDefault((login.UserId, server.ToString()));
+    }
+
+    public void SetAltSession(LoginInfo login, Uri server, AltLoginSession session)
+    {
+        _altSessions[(login.UserId, server.ToString())] = session;
+
+        AddDbCommand(db => db.Execute("""
+            INSERT OR REPLACE INTO AltSession (LoginUserId, Server, Token, UserId, UserName)
+            VALUES (@LoginUserId, @Server, @Token, @UserId, @Username)
+            """,
+            new { LoginUserId = login.UserId, Server = server.ToString(), session.Token, session.UserId, session.Username }));
     }
 
     public bool HasAcceptedPrivacyPolicy(string privacyPolicy, [NotNullWhen(true)] out string? version)
@@ -318,14 +366,25 @@ public sealed class DataManager : ObservableObject
     {
         // Load logins.
         _logins.AddOrUpdate(
-            sqliteConnection.Query<(Guid id, string name, string token, DateTimeOffset expires)>(
-                    "SELECT UserId, UserName, Token, Expires FROM Login")
+            sqliteConnection.Query<(Guid id, string name, string token, DateTimeOffset expires, string? provider, string? server)>(
+                    "SELECT l.UserId, l.UserName, l.Token, l.Expires, p.Provider, s.Server " +
+                    "FROM Login l LEFT JOIN LoginProvider p ON p.UserId = l.UserId " +
+                    "LEFT JOIN LoginAuthServer s ON s.UserId = l.UserId")
                 .Select(l => new LoginInfo
                 {
                     UserId = l.id,
                     Username = l.name,
-                    Token = new LoginToken(l.token, l.expires)
+                    Token = new LoginToken(l.token, l.expires),
+                    Provider = l.provider,
+                    // Only ever written by us, but never trust an address to send credentials to blindly.
+                    AuthServer = l.server != null && AltAuthApi.TryParseServer(l.server, out var server) ? server : null
                 }));
+
+        foreach (var (login, server, token, userId, userName) in sqliteConnection.Query<(Guid, string, string, Guid, string)>(
+                     "SELECT LoginUserId, Server, Token, UserId, UserName FROM AltSession"))
+        {
+            _altSessions[(login, server)] = new AltLoginSession(token, userId, userName);
+        }
 
         // Favorites
         _favoriteServers.AddOrUpdate(
@@ -480,7 +539,9 @@ public sealed class DataManager : ObservableObject
             login.UserId,
             UserName = login.Username,
             login.Token.Token,
-            Expires = login.Token.ExpireTime
+            Expires = login.Token.ExpireTime,
+            login.Provider,
+            AuthServer = login.AuthServer?.ToString()
         };
         AddDbCommand(con =>
         {
@@ -494,6 +555,18 @@ public sealed class DataManager : ObservableObject
                 },
                 data
             );
+
+            if (reason != ChangeReason.Update)
+                con.Execute("DELETE FROM LoginProvider WHERE UserId = @UserId", data);
+
+            if (reason == ChangeReason.Add && data.Provider != null)
+                con.Execute("INSERT INTO LoginProvider VALUES (@UserId, @Provider)", data);
+
+            // Logging in again can move a login to another auth server, so this is kept up to date on updates too.
+            con.Execute("DELETE FROM LoginAuthServer WHERE UserId = @UserId", data);
+
+            if (reason != ChangeReason.Remove && data.AuthServer != null)
+                con.Execute("INSERT INTO LoginAuthServer VALUES (@UserId, @AuthServer)", data);
         });
     }
 

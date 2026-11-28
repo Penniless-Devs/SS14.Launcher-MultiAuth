@@ -1,3 +1,4 @@
+using System;
 using System.Diagnostics;
 using Splat;
 using SS14.Launcher.Api;
@@ -53,9 +54,10 @@ public class MainWindowLoginViewModel : ViewModelBase
         Screen = new ExpiredLoginViewModel(this, _cfg, _authApi, _loginMgr, account);
     }
 
-    public void SwitchToAuthTfa(AuthApi.AuthenticateRequest request)
+    /// <param name="server">The auth server the login is for, null for the launcher's own.</param>
+    public void SwitchToAuthTfa(AuthApi.AuthenticateRequest request, Uri? server)
     {
-        Screen = new AuthTfaViewModel(this, request, _loginMgr, _authApi, _cfg);
+        Screen = new AuthTfaViewModel(this, request, server, _loginMgr, _authApi, _cfg);
     }
 
     public void OpenLogDirectory()
